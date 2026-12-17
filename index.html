@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Database Kinerja Bapas Ciangir</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--ink:#13223f;--line:#d8dee8;--navy:#14336b;--gold:#c99a1c;--bad:#b3372f;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1626;--card:#162137;--ink:#e8edf6;--line:#2a3854;--navy:#8fb0f0;--gold:#e0b84a;--bad:#f08a80}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:24px 16px}
+header{border-bottom:4px solid var(--gold)}
+h1{margin:0;color:var(--navy)}a{color:var(--navy)}
+.stats{display:flex;flex-wrap:wrap;gap:32px;margin:16px 0}
+.stats b{display:block;font-size:1.8rem;color:var(--navy)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+input{flex:1;min-width:200px}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:680px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+td button{border:0;padding:0;background:none;text-align:left;cursor:pointer;text-decoration:underline}
+.no{color:var(--bad)}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;max-width:640px;width:90%}
+dt{font-weight:700;margin-top:10px}dd{margin:0;white-space:pre-wrap}
+</style></head><body><main>
+<header><h1>Database Kinerja</h1><p>Balai Pemasyarakatan Kelas II Ciangir</p></header>
+<div class="stats" id="stats"></div>
+<div class="tools">
+<input type="search" id="q" placeholder="Cari kegiatan, uraian, atau penyelenggara" aria-label="Cari">
+<select id="bulan" aria-label="Bulan"><option value="">Semua bulan</option></select>
+<select id="lap" aria-label="Laporan"><option value="">Semua laporan</option><option value="true">Laporan ada</option><option value="false">Laporan belum ada</option></select>
+</div>
+<p id="info" role="status">Memuat data…</p>
+<div class="wrap"><table><thead><tr><th>No</th><th>Tanggal</th><th>Kegiatan</th><th>Peserta</th><th>Dokumentasi</th><th>Laporan</th></tr></thead><tbody id="rows"></tbody></table></div>
+<dialog id="d"><h2 id="dt"></h2><dl id="dl"></dl><form method="dialog"><button>Tutup</button></form></dialog>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NAMA = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+let data = [];
+function el(tag, isi, cls) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...[].concat(isi));
+  return e;
+}
+function berkas(b, label) {
+  if (!b.ada) return el('span', 'Belum ada', 'no');
+  if (!b.link) return el('span', label);
+  const a = el('a', label);
+  a.href = b.link; a.target = '_blank'; a.rel = 'noopener';
+  return a;
+}
+function dok(r) {
+  const x = [];
+  if (r.foto.ada) x.push(berkas(r.foto, 'Foto'), ' ');
+  if (r.video.ada) x.push(berkas(r.video, 'Video'));
+  return x.length ? el('span', x) : el('span', 'Belum ada', 'no');
+}
+function detail(r) {
+  $('dt').textContent = r.nama;
+  $('dl').replaceChildren();
+  [['Tanggal', r.tanggal], ['Uraian', r.uraian], ['Hasil', r.hasil], ['Peserta', r.peserta],
+   ['Penyelenggara', r.penyelenggara], ['Dokumentasi', dok(r)], ['Laporan', berkas(r.laporan, 'Laporan')]]
+    .forEach(([k, v]) => $('dl').append(el('dt', k), el('dd', v || 'Belum diisi')));
+  $('d').showModal();
+}
+function render() {
+  const q = $('q').value.toLowerCase(), b = $('bulan').value, l = $('lap').value;
+  const x = data.filter(r => `${r.nama} ${r.uraian} ${r.penyelenggara}`.toLowerCase().includes(q)
+    && (!b || `${r.tahun}-${r.bulan}` === b) && (!l || String(r.laporan.ada) === l));
+  $('stats').replaceChildren(...[['Kegiatan', x.length],
+    ['Sidang TPP', x.filter(r => /sidang/i.test(r.nama)).length],
+    ['Laporan belum ada', x.filter(r => !r.laporan.ada).length]]
+    .map(([k, v]) => el('div', [el('b', String(v)), k])));
+  $('rows').replaceChildren(...x.map(r => {
+    const tombol = el('button', r.nama);
+    tombol.onclick = () => detail(r);
+    return el('tr', [String(r.no), r.tanggal, tombol, r.peserta || '-', dok(r), berkas(r.laporan, 'Laporan')].map(v => el('td', v)));
+  }));
+  $('info').textContent = x.length ? '' : 'Tidak ada kegiatan yang cocok.';
+}
+['q','bulan','lap'].forEach(i => $(i).oninput = render);
+fetch('/api/data').then(r => r.json()).then(j => {
+  if (!Array.isArray(j)) throw new Error(j.error);
+  data = j;
+  const bulan = new Map(data.map(r => [`${r.tahun}-${r.bulan}`, `${NAMA[r.bulan - 1]} ${r.tahun}`]));
+  bulan.forEach((teks, nilai) => $('bulan').add(new Option(teks, nilai)));
+  render();
+}).catch(e => $('info').textContent = 'Gagal memuat data: ' + e.message);
+</script></body></html>
